@@ -11,10 +11,11 @@ from mpmath.libmp.libmpf import prec_to_dps
 from sympy.core.sorting import default_sort_key
 from sympy.core.evalf import DEFAULT_MAXPREC, PrecisionExhausted
 from sympy.core.logic import fuzzy_and, fuzzy_or
-from sympy.core.numbers import AlgebraicNumber, Float
+from sympy.core.numbers import Float
 from sympy.core.symbol import Dummy
 from sympy.core.sympify import _sympify
 from sympy.functions.elementary.miscellaneous import sqrt
+from sympy.polys.agca.extensions import FiniteExtension
 from sympy.polys import roots, CRootOf, ZZ, QQ, EX
 from sympy.polys.matrices import DomainMatrix
 from sympy.polys.matrices.eigen import dom_eigenvects, dom_eigenvects_to_sympy
@@ -1371,41 +1372,50 @@ def _jordan_form(M: Tmat,
     return restore_floats2(basis_mat, jordan_mat)
 
 def _jordan_form_rational_matrix(M, calc_transform):
+    Matrix = M.__class__
 
-    dM = M.to_DM()
+    dM = DomainMatrix.from_Matrix(M, field=True, extension=True)
+    dM = dM.to_dense()
 
-    def char_mat(lam, mul):
-        # Build (A - lambda * I)^mul over the algebraic field of lam
-        K = QQ.algebraic_field(lam)
-        return (dM.convert_to(K) - dM.eye(M.shape, K) * K.unit).pow(mul)
+    def eig_mat(base, field, eigenvalue = None):
+        if len(base) == 2:
+            EE_items = [
+                [-base[1] / base[0] if i == j else field.zero for j in range(cols)]
+                for i in range(rows)]
+            EE = DomainMatrix(EE_items, (rows, cols), field)
+            mat_char = dM - EE
+            return mat_char
+        else:
+
+            AA_items = [
+                [Poly.from_list([item], l, domain=domain).rep for item in row]
+                for row in dM.rep.to_ddm()]
+            AA_items = [[field(item) for item in row] for row in AA_items]
+            AA = DomainMatrix(AA_items, (rows, cols), field)
+            EE_items = [
+                [eigenvalue if i == j else field.zero for j in range(cols)]
+                for i in range(rows)]
+            EE = DomainMatrix(EE_items, (rows, cols), field)
+            mat_char = AA - EE
+            return mat_char
 
     def factors_to_eigenvals() :
         eigenvals_by_factor = {}
-        is_diagonalizable = True
-
-        charpoly = dM.charpoly()
-        domain = dM.domain
-        l=Dummy('lambda')
-        _, factors = dup_factor_list(charpoly, domain)
 
         for base, exp in factors:
             eigenvals = []
-
-            if exp != 1:
-                is_diagonalizable = False
-
-            minpoly = Poly.from_list(base, l, domain=domain)
             if len(base) == 2:
                 eigenvals.append(domain.to_sympy(-base[1] / base[0]))
             else:
+                minpoly = Poly.from_list(base, l, domain=domain)
                 roots_found = list(roots(minpoly.as_expr(), l, quartics=False, cubics=False))
                 degree = minpoly.degree()
                 if len(roots_found) != degree:
                     roots_found = [CRootOf(minpoly, l, idx) for idx in range(degree)]
                 eigenvals.extend(roots_found)
 
-            eigenvals_by_factor[(minpoly, exp)] = eigenvals
-        return eigenvals_by_factor, is_diagonalizable
+            eigenvals_by_factor[(tuple(base), exp)] = eigenvals
+        return eigenvals_by_factor
 
     # helper functions
     def nullity_chain(fac, algebraic_multiplicity):
@@ -1413,9 +1423,16 @@ def _jordan_form_rational_matrix(M, calc_transform):
         until it is constant where ``E = M - val*I``"""
 
         ret     = [0]
-        mat_char = char_mat((eigenvals_by_factor[(fac, algebraic_multiplicity)])[0], 1)
+        if len(fac) == 2:
+            field = domain
+            mat_char = eig_mat(fac, field)
+        else:
+            minpoly = Poly.from_list(fac, l, domain=domain)
+            field = FiniteExtension(minpoly)
+            mat_char = eig_mat(fac, field, field(l))
+
         mat_pow = mat_char
-        nullity = len(nullspace_to_list(mat_char.nullspace().transpose()))
+        nullity = len(nullspace_to_list(mat_char.nullspace(divide_last=True).transpose()))
         i       = 2
 
         while nullity != ret[-1]:
@@ -1423,8 +1440,8 @@ def _jordan_form_rational_matrix(M, calc_transform):
 
             if nullity == algebraic_multiplicity:
                 break
-            mat_pow = mat_pow * mat_char
-            nullity = len(nullspace_to_list(mat_pow.nullspace().transpose()))
+            mat_pow *= mat_char
+            nullity = len(nullspace_to_list(mat_pow.nullspace(divide_last=True).transpose()))
             i       += 1
         return ret
 
@@ -1445,33 +1462,49 @@ def _jordan_form_rational_matrix(M, calc_transform):
             if pivots[-1] == len(small_basis):
                 return v
 
-    eigenvals_by_factor, _is_diagonalizable = factors_to_eigenvals()
+    charpoly = dM.charpoly()
+    domain = dM.domain
+    l=Dummy('lambda')
+    _, factors = dup_factor_list(charpoly, domain)
+    rows, cols = dM.shape
+
+    _is_diagonalizable = all(exp == 1 for _, exp in factors)
+    eigenvals_by_factor = factors_to_eigenvals()
 
     if _is_diagonalizable:
-        eigen_values = []
-        if calc_transform:
-            jordan_basis = []
-
-        for factor, multiplicity in eigenvals_by_factor:
-            eigen_vals_fac = eigenvals_by_factor[(factor, multiplicity)]
-
-            if len(eigenvals_by_factor)!=1:
-                eigen_values.extend(eigen_vals_fac)
-            else:
-                eigen_values = eigen_vals_fac
-
-            if calc_transform:
-                algebraic_num = AlgebraicNumber(eigen_vals_fac[0], alias='a')
-                nullspace = char_mat(algebraic_num, multiplicity).nullspace().transpose().to_Matrix()
-                eigenvectors = [nullspace.subs(algebraic_num, eigen_val) for eigen_val in eigen_vals_fac]
-                jordan_basis.extend(eigenvectors)
+        eigen_values = [eig for eigs_list in eigenvals_by_factor.values() for eig in eigs_list]
 
         jordan_mat = M.diag(*eigen_values)
+
         if not calc_transform:
             return jordan_mat
-        else:
-            basis_mat = M.hstack(*jordan_basis)
-            return basis_mat, jordan_mat
+
+        jordan_basis = []
+        for base, multiplicity in eigenvals_by_factor:
+            key = (base, multiplicity)
+
+            if len(base) == 2:
+                field = domain
+                basis = eig_mat(base, field).nullspace(divide_last=True)
+            else:
+                minpoly = Poly.from_list(base, l, domain=domain)
+                field = FiniteExtension(minpoly)
+                l = minpoly.gens[0]
+                eigenvalue = field(l)
+                basis = eig_mat(base, field, eigenvalue).nullspace(divide_last=True)
+
+            eigenvects = basis.rep.to_ddm()
+            eigenvects = [[field.to_sympy(x) for x in vect] for vect in eigenvects]
+
+            if len(base) != 2:
+                for val in eigenvals_by_factor[key]:
+                    vects = [Matrix([x.subs(l, val) for x in vect]) for vect in eigenvects]
+                    jordan_basis.extend(vects)
+            else:
+                jordan_basis.extend([Matrix(vect) for vect in eigenvects])
+
+        basis_mat = M.hstack(*jordan_basis)
+        return basis_mat, jordan_mat
 
     block_structure = {}
     for fac, m in eigenvals_by_factor:
@@ -1501,30 +1534,57 @@ def _jordan_form_rational_matrix(M, calc_transform):
 
     if not calc_transform:
         return jordan_mat
+
     jordan_basis = []
 
 
-    for factor, multiplicity in eigenvals_by_factor:
-        eigen_vals = eigenvals_by_factor[(factor, multiplicity)]
-        algebraic_num = AlgebraicNumber(eigen_vals[0], alias='a')
+    for (factor, _), eigen_vals in eigenvals_by_factor.items():
+        if len(factor) == 2:
+            field = domain
+            char_mat = eig_mat(factor, field)
+        else:
+            minpoly = Poly.from_list(factor, l, domain=domain)
+            field = FiniteExtension(minpoly)
+            eigenval = field(l)
+            char_mat = eig_mat(factor, field, eigenval)
 
-        big_null, small_null = {}, {}
-        for _, sizes in block_structure.items():
-            for size in sizes:
-                key = (factor, size)
-                if key not in big_null:
-                    big_null[key] = nullspace_to_list(char_mat(algebraic_num, size).nullspace().transpose())
-                    small_null[key] = nullspace_to_list(char_mat(algebraic_num, size-1).nullspace().transpose())
+        # Precompute nullspaces
+        null_big, null_small = {}, {}
+        for size in block_structure.get(eigen_vals[0], []):
+            key = (factor, size)
+            null_big[key] = nullspace_to_list(char_mat.pow(size).nullspace(divide_last=True).transpose())
+            null_small[key] = nullspace_to_list(char_mat.pow(size - 1).nullspace(divide_last=True).transpose())
 
         for eig in eigen_vals:
             eig_basis = []
             for size in block_structure.get(eig, []):
-                vec = pick_vec(small_null[(factor, size)] + eig_basis, big_null[(factor, size)])
-                new_vec = [char_mat(algebraic_num, i) * vec for i in range(size)]
-                eig_basis.extend(new_vec)
-                jordan_basis.extend(
-                    [vec.to_Matrix().subs(algebraic_num, eig) for vec in reversed(new_vec)]
-                )
+                key = (factor, size)
+
+                vec = pick_vec(null_small[key] + eig_basis, null_big[key])
+
+                mat_pow = char_mat
+                new_vecs = [(DomainMatrix.eye(rows, domain)) * vec]
+
+                if size > 1:
+                    new_vecs.append(mat_pow * vec)
+
+                for _ in range(2, size):
+                    mat_pow *= char_mat
+                    new_vecs.append(mat_pow * vec)
+
+                eig_basis.extend(new_vecs)
+
+                new_vecs_ddm = [vt.rep.to_ddm() for vt in new_vecs]
+                new_vecs_sympy = [[[field.to_sympy(x) for x in vect] for vect in vects]
+                               for vects in new_vecs_ddm]
+
+                if len(factor) !=2 :
+                    new_vecs_sympy = [Matrix([x.subs(l, eig) for v in vects for x in v])
+                                    for vects in new_vecs_sympy]
+                else:
+                    new_vecs_sympy = [Matrix([x for v in vects for x in v])
+                                  for vects in new_vecs_sympy]
+                jordan_basis.extend(reversed(new_vecs_sympy))
 
     basis_mat = M.hstack(*jordan_basis)
     return basis_mat, jordan_mat
