@@ -1422,11 +1422,11 @@ def test_sysode_linear_neq_order1_type4():
             Eq(Derivative(g(x), x), x*(f(x) + g(x) + h(x)) + sin(x)),
             Eq(Derivative(h(x), x), x*(f(x) + g(x) + h(x)) + sin(x))]
     sol4 = [Eq(f(x), -C1/3 - C2/3 + 2*C3/3 + (C1/3 + C2/3 + C3/3)*exp(3*x**2/2)
-               + exp(3*x**2/2)*Integral(exp(-3*x**2/2)*sin(x), x)),
-               Eq(g(x), 2*C1/3 - C2/3 - C3/3 + (C1/3 + C2/3 + C3/3)*exp(3*x**2/2)
-                  + exp(3*x**2/2)*Integral(exp(-3*x**2/2)*sin(x), x)),
-                  Eq(h(x), -C1/3 + 2*C2/3 - C3/3 + (C1/3 + C2/3 + C3/3)*exp(3*x**2/2)
-                     + exp(3*x**2/2)*Integral(exp(-3*x**2/2)*sin(x), x))]
+                + exp(3*x**2/2)*Integral(exp(-3*x**2/2)*sin(x), x)),
+                Eq(g(x), 2*C1/3 - C2/3 - C3/3 + (C1/3 + C2/3 + C3/3)*exp(3*x**2/2)
+                + exp(3*x**2/2)*Integral(exp(-3*x**2/2)*sin(x), x)),
+                Eq(h(x), -C1/3 + 2*C2/3 - C3/3 + (C1/3 + C2/3 + C3/3)*exp(3*x**2/2)
+                + exp(3*x**2/2)*Integral(exp(-3*x**2/2)*sin(x), x))]
     assert dsolve(eqs4) == sol4
     assert checksysodesol(eqs4, sol4) == (True, [0, 0, 0])
 
@@ -1585,9 +1585,9 @@ def test_higher_order_to_first_order():
                 - C3*sqrt(7 - sqrt(47))*(61 + 9*sqrt(47))*exp(t*sqrt(7 - sqrt(47)))/2
                 + C4*(61 - 9*sqrt(47))*sqrt(sqrt(47) + 7)*exp(-t*sqrt(sqrt(47) + 7))/2),
                 Eq(y(t), C1*(7 - sqrt(47))*sqrt(sqrt(47) + 7)*exp(t*sqrt(sqrt(47) + 7))/2
-                - C2*sqrt(7 - sqrt(47))*(sqrt(47) + 7)*exp(-t*sqrt(7 - sqrt(47)))/2
-                + C3*sqrt(7 - sqrt(47))*(sqrt(47) + 7)*exp(t*sqrt(7 - sqrt(47)))/2
-                - C4*(7 - sqrt(47))*sqrt(sqrt(47) + 7)*exp(-t*sqrt(sqrt(47) + 7))/2)]
+                   - C2*sqrt(7 - sqrt(47))*(sqrt(47) + 7)*exp(-t*sqrt(7 - sqrt(47)))/2
+                   + C3*sqrt(7 - sqrt(47))*(sqrt(47) + 7)*exp(t*sqrt(7 - sqrt(47)))/2
+                   - C4*(7 - sqrt(47))*sqrt(sqrt(47) + 7)*exp(-t*sqrt(sqrt(47) + 7))/2)]
     assert dsolve(eqs10) == sol10
     assert checksysodesol(eqs10, sol10) == (True, [0, 0])
 
@@ -2446,10 +2446,14 @@ def test_nonlinear_2eq_order1():
     x, y, z = symbols('x, y, z', cls=Function)
     t = Symbol('t')
     eq1 = (Eq(diff(x(t),t),x(t)*y(t)**3), Eq(diff(y(t),t),y(t)**5))
-    sol1 = [Eq(x(t), C1*exp((-1/(4*C2 + 4*t))**(-Rational(1, 4)))), Eq(y(t), -(-1/(4*C2 + 4*t))**(Rational(1, 4))),
-            Eq(x(t), C1*exp(-1/(-1/(4*C2 + 4*t))**(Rational(1, 4)))), Eq(y(t), (-1/(4*C2 + 4*t))**(Rational(1, 4))),
-            Eq(x(t), C1*exp(-I/(-1/(4*C2 + 4*t))**(Rational(1, 4)))), Eq(y(t), -I*(-1/(4*C2 + 4*t))**(Rational(1, 4))),
-            Eq(x(t), C1*exp(I/(-1/(4*C2 + 4*t))**(Rational(1, 4)))), Eq(y(t), I*(-1/(4*C2 + 4*t))**(Rational(1, 4)))]
+    sol1 = [Eq(x(t), C1*exp((-1/(4*C2 + 4*t))**(-Rational(1, 4)))),
+            Eq(y(t), -(-1/(4*C2 + 4*t))**(Rational(1, 4))),
+            Eq(x(t), C1*exp(-1/(-1/(4*C2 + 4*t))**(Rational(1, 4)))),
+            Eq(y(t), (-1/(4*C2 + 4*t))**(Rational(1, 4))),
+            Eq(x(t), C1*exp(-I/(-1/(4*C2 + 4*t))**(Rational(1, 4)))),
+            Eq(y(t), -I*(-1/(4*C2 + 4*t))**(Rational(1, 4))),
+            Eq(x(t), C1*exp(I/(-1/(4*C2 + 4*t))**(Rational(1, 4)))),
+            Eq(y(t), I*(-1/(4*C2 + 4*t))**(Rational(1, 4)))]
     assert dsolve(eq1) == sol1
     assert checksysodesol(eq1, sol1) == (True, [0, 0])
 
@@ -2481,7 +2485,7 @@ def test_nonlinear_2eq_order1():
     assert checksysodesol(eq5, sol5) == (True, [0, 0])
 
     eq6 = (Eq(diff(x(t),t),x(t)**2*y(t)**3), Eq(diff(y(t),t),y(t)**5))
-    sol6 =  [Eq(x(t), 1/(C1 - 1/(-1/(4*C2 + 4*t))**(Rational(1, 4)))),
+    sol6 = [Eq(x(t), 1/(C1 - 1/(-1/(4*C2 + 4*t))**(Rational(1, 4)))),
              Eq(y(t), -(-1/(4*C2 + 4*t))**(Rational(1, 4))), Eq(x(t), 1/(C1 + (-1/(4*C2 + 4*t))**(-Rational(1, 4)))),
              Eq(y(t), (-1/(4*C2 + 4*t))**(Rational(1, 4))), Eq(x(t), 1/(C1 + I/(-1/(4*C2 + 4*t))**(Rational(1, 4)))),
              Eq(y(t), -I*(-1/(4*C2 + 4*t))**(Rational(1, 4))), Eq(x(t), 1/(C1 - I/(-1/(4*C2 + 4*t))**(Rational(1, 4)))),
